@@ -34,6 +34,3 @@ Per-clinic subscription for the monitoring dashboard, with the agent as an inclu
 4. Register them as mailbox agents: `uv run --group agent --env-file .env python scripts/connect_agents.py`.
 5. ASI:One test: in asi1.ai enable Agents, find `rider-triage`, and ask one of the example prompts.
 6. Keep the backend and the agents running during any test; a mailbox only delivers while the agent process is up.
-
-## Devpost deliverables
-ASI:One chat session URL, Agentverse agent URL, public repo, 3-5 minute video.
