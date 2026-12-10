@@ -1,84 +1,67 @@
 # RiskER
 
-A wearable and nurse dashboard that ranks ER waiting-room patients by risk in real time.
+A chest strap and a nurse dashboard that rank ER waiting-room patients by who should be rechecked next. After triage, patients can wait a long time without a second set of vitals, and some get worse in that time. Most monitors use the same alarm limits for everyone; RiskER adjusts them to each patient and looks 15 minutes ahead.
 
-[Devpost](https://devpost.com/software/risker) · Built at LA Hacks · Research prototype, not a medical device
-
-## Overview
-
-After triage, waiting-room patients can go a long time without a recheck, and some get worse while they wait. RiskER puts a chest strap on each patient and shows nurses a live board of who to recheck next.
-
-Most monitors use one set of alert thresholds for everyone. RiskER personalizes them:
-
-1. It starts from normal ranges for people of the same age, sex and health conditions.
-2. It learns each patient's own baseline while they wait.
-3. An LLM reads the intake notes and can tighten a patient's limits, but never loosen them.
-
-On top of that, a forecasting model looks 15 minutes ahead and flags patients who are trending toward danger. Every alert comes with a plain-English reason, such as "SpO2 may reach 90% within 15 min."
-
-## Results
-
-| Component | Evaluation | Result |
-|---|---|---|
-| 15-minute forecast (LightGBM) | Fresh MIMIC-III patients never used in training | Error 26-54% below a no-change baseline; cautious forecasts calibrated within 1.2 points of the 10% target |
-| Forecast as an alarm | 203 fresh patients, shipped cutoff | 87% of danger events flagged in the 20 minutes before onset |
-| Alert persistence windows | 1,945 eICU ICU stays | 31% fewer alerts on survivors; still alerted on all 167 non-survivors |
-| LLM context adjuster | 70 held-out, hand-labeled intake cases | 69/70 exact; precision 1.00, recall 0.98; 0 attempts to loosen a limit |
-
-All training data is from ICUs, where patients are much sicker than in a waiting room, so absolute alert rates here overstate a waiting room. The full evidence for every choice is in `notes/decisions.md`.
+Built with Peyton Nagle at LA Hacks ([Devpost](https://devpost.com/software/risker)). It is a research prototype, not a medical device.
 
 ## How it works
 
-1. **Wearable.** A Polar H10 strap streams heart rate and beat-to-beat intervals over Bluetooth. Breathing rate is estimated from those intervals. SpO2 and temperature are simulated.
-2. **Ingest.** Merges sensor and simulator data into a 30-second window.
-3. **Risk engine.** Scores NEWS2, compares each vital to NHANES-fitted population ranges and the patient's learned baseline, and runs the 15-minute forecast.
-4. **Alert logic.** Persistence windows, so one noisy reading does not page anyone.
-5. **Context adjuster.** StepFun step-5-preview proposes stricter limits from a fixed rule list. Code drops any change whose quote is not word-for-word in the chief complaint.
-6. **Dashboard.** Live board, per-patient vitals charts, and the reason behind each alert.
-7. **Fetch.ai agent.** Nurses can ask "Who needs a recheck right now?" on ASI:One. The agent reads the board through read-only tools.
+1. **Wearable.** A Polar H10 strap streams heart rate and beat-to-beat intervals over Bluetooth; breathing rate is estimated from those intervals. SpO2 and temperature are simulated.
+2. **Ingest.** Strap and simulator readings are merged into a 30-second window per patient.
+3. **Limits per patient.** Each vital starts from a normal range for people of the same age, sex and conditions (heart rate and blood pressure from quantile regression on NHANES 2017-2020, the rest from published reference ranges and NEWS2). While the patient waits, the range narrows toward their own baseline. It never widens.
+4. **Context adjuster.** An LLM (StepFun step-5-preview) reads the intake notes and proposes stricter limits from a fixed list of seven rules. Code drops any proposal that would loosen a limit or whose quote is not word for word in the chief complaint. Without an API key it falls back to the rules that fire from structured fields only.
+5. **Scoring and forecast.** NEWS2 on the windowed vitals, plus a LightGBM model trained on MIMIC-III minute data that forecasts each vital's worst value over the next 15 minutes. If the cautious (10th percentile) forecast crosses a danger limit, it raises a warning with a reason such as "SpO2 may reach 90% within 15 min".
+6. **Alerts.** A condition has to persist for a set window before it alerts (2 minutes for danger, 10 for warning), so one noisy reading does not page anyone.
+7. **Dashboard and agent.** A React board shows every patient, their trends and the reason for each alert. A Fetch.ai agent lets a nurse ask "Who needs a recheck right now?" from ASI:One through read-only tools.
 
-## Tech stack
+## Results
 
-- **ML and data:** Python, pandas, LightGBM; NHANES, eICU, MIMIC-III
-- **Backend:** FastAPI, WebSockets, Pydantic, SQLite, TimescaleDB (Tiger Data), Sentry
-- **Frontend:** React, TypeScript, Vite, Tailwind, Recharts
-- **LLM and agents:** StepFun, Fetch.ai uAgents, Agentverse, ASI:One
-- **Hardware:** Polar H10 over Bluetooth LE
+All evaluations are on ICU data (eICU, MIMIC-III), where patients are much sicker than in a waiting room, so absolute alert rates overstate what a waiting room would see.
 
-## Getting started
+| Component | Evaluation | Result |
+|---|---|---|
+| 15-minute forecast | Fresh MIMIC-III patients not used in training | Error 26-54% below a no-change baseline; cautious forecasts exceeded 9.4-11.2% of the time against a 10% target |
+| Forecast as an alarm | 203 fresh patients, shipped cutoff | 87% of danger events had an alert in the 20 minutes before onset, at 1.6 alerts per hour, 83% of which were not followed by an event |
+| Alert persistence windows | 1,945 eICU stays | Survivor alerts per hour fell from 3.47 with no windows to about 2.4; all 167 non-survivors still alerted |
+| LLM context adjuster | 70 held-out labeled intake cases | 69/70 exact; precision 1.00, recall 0.98; no attempt to loosen a limit got through |
 
-Requires Python 3.12 with [uv](https://docs.astral.sh/uv/), and Node 20.19+. The strap is optional; the simulator runs without it.
+The full evidence for each modelling choice, including what was tried and dropped, is in `notes/decisions.md`.
 
-```
+## Limitations
+
+- Training and tuning data are from ICUs, not waiting rooms; the alert budget for a real waiting room is unknown.
+- Only heart rate and breathing come from the strap. SpO2 and temperature are simulated, and blood pressure is a single triage reading.
+- Most forecast alerts are false alarms at the shipped cutoff. The fresh-patient test used about a third of the planned second batch.
+- The adjuster test cases were drafted and labeled with an LLM and spot-checked by hand on a 20-case sample, so the near-perfect score is likely optimistic.
+
+## Running it
+
+Requires Python 3.12 with [uv](https://docs.astral.sh/uv/) and Node 20.19 or newer. The strap and all API keys are optional: the built-in simulator supplies patients, and without a StepFun key the adjuster uses structured rules only.
+
+```bash
 uv sync
-cp .env.example .env          # add STEPFUN_API_KEY; other keys are optional
-uv run --env-file .env uvicorn backend.app:create_app --factory
+cp .env.example .env    # optionally add STEPFUN_API_KEY
+uv run --env-file .env uvicorn backend.app:create_app --factory --port 8000
 ```
 
 In a second terminal, start the dashboard and open the URL Vite prints:
 
+```bash
+cd frontend
+npm ci
+npm run dev
 ```
-cd frontend && npm install && npm run dev
+
+Tests:
+
+```bash
+uv run pytest
 ```
 
-Optional:
+Optional pieces:
 
-- **Live strap:** `uv run --env-file .env python -m receiver.main` (close the Polar phone app first).
-- **Fetch.ai agents:** see `agent/README.md`.
-- **Tests:** `uv run pytest`
+- Live strap: `uv run --env-file .env python -m receiver.main` (close the Polar phone app first so it does not hold the connection).
+- Fetch.ai agents: `uv sync --all-groups`, then see `agent/README.md`. Needs ASI:One and Agentverse keys.
+- Retraining: the scripts in `training/` download eICU and MIMIC-III from PhysioNet and NHANES from the CDC into `data/raw/`. Fitted models are already committed in `models/`.
 
-## Project structure
-
-| Path | Contents |
-|---|---|
-| `receiver/` | Bluetooth strap receiver and breathing estimate |
-| `backend/` | FastAPI app, ingest, risk engine, alerts, LLM adjuster, simulator |
-| `frontend/` | React nurse dashboard |
-| `training/` | Offline fitting and tuning on NHANES, eICU and MIMIC-III |
-| `models/` | Fitted ranges, settings and forecast model files |
-| `agent/` | Fetch.ai agents |
-| `notes/` | Design notes, interface contracts and the decision log |
-
-## Team
-
-Nathaniel DeMoro and Peyton Nagle.
+Code is in `backend/` (ingest, risk engine, alerts, adjuster, simulator), `frontend/` (dashboard), `receiver/` (strap), `training/` (model fitting) and `agent/` (Fetch.ai agents). Interface contracts are in `notes/component-map.md`.
