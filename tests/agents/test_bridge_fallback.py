@@ -55,6 +55,8 @@ def test_a_missing_draft_reads_as_an_infra_error():
 
 
 def test_bridge_that_never_started_raises_instead_of_hanging():
+    import pytest
+    pytest.importorskip("uagents", reason="agent dependency group not installed (uv sync --all-groups)")
     try:
         agent_bridge.AgentBridge(CFG).call("intake", "adjust", "{}", done_s=1)
     except AgentCallError as e:
