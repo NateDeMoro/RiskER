@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 node_modules/
 logs/
+.DS_Store
+CLAUDE.md
+.claude/

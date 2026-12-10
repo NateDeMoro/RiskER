@@ -284,7 +284,7 @@ Every modelling choice for the risk engine, with the alternatives and the eviden
 - **Route words** (inhaler, nasal, spray, cream, ointment, eye, drops) drop the corticosteroid and beta_blocker classes but the name still counts as matched, following the labeling guide.
 - **Name cleanup:** after dose removal, tokens with digits or a leading `/` and dose-form, route-of-administration and schedule words (tablet, po, iv, prn, q6h...) are dropped, so "prednisone 10 mg PO daily" matches `prednisone`; matching stays exact on the cleaned name.
 - **Stale-result guard:** each intake gets a sequence number per patient; a background adjuster result is applied only if it is still the latest, so a quick resubmit with an edited complaint is not overwritten by the slower first call.
-- **Check:** `scripts/check_lookup.py` (all 100 B2 cases, samples, wearer fixture) and `scripts/intake_app.py --selftest`.
+- **Check:** `scripts/check_lookup.py` (all 100 B2 cases, samples, wearer fixture).
 
 ## T6 Fast trend model (training/, backend/risk_engine/fast_features.py, fast_model.py)
 
@@ -393,7 +393,7 @@ Same 52 held-out patients (3,149 monitored hours), a third look at them. False a
 - **Path:** (1) LightGBM yes/no classifier on 60 features lost to the two rules on held-out; (2) rules shipped (Rule 1, distance); (3) a logistic regression over the six rule scores did not beat either rule; (4) a Rule 2 cutoff sweep showed the trade is warning time and catches against false alerts, with no free win; (5) the forecast model: predict each vital's lowest/highest value over the next 15 minutes and alert when the cautious forecast crosses the danger edge. This supersedes the earlier "Rule 1 / distance baseline ships" lines above.
 - **Why the forecast:** it is real ML with a clear win as a predictor (forecast error 30-55% below no-change and the straight line, quantiles calibrated near the nominal 10%); it gives a readable reason ("SpO2 may reach 90% within 15 min"); as an alarm it ties Rule 2 at equal alert rates (no worse); and it costs about 0.2 ms per prediction. The rules would have shipped on alarm quality alone, so this is a judgment call on explainability and the ML story, not a measured alarm win.
 - **User decision:** ship at cutoff 4.856 (4.856187722033582 in `models/fast_15_forecast.json`, matched on training patients to the partial-NEWS2 >= 5 alert rate), `fast_model.METHOD = "forecast"`, `trend.fast_warning_cutoff` 4.856 in `models/config.json`. Warning only, raise-only. The other methods stay selectable (`METHOD`, `CUTOFFS`). I9 `trend_prob_fast` carries the score (points past the danger edge), not a probability.
-- **Fresh-batch result** (`mimic3wdb_batch2`, never used to train or tune, saved models unchanged, ~109 patients downloaded so far: 80 patients after filters, 171 segments, 3,931 monitored hours, 393 events; run with `uv run python -m training.fast_forecast eval --records-dir /Users/natedemoro/LAHACKS/data/raw/mimic3wdb_batch2`):
+- **Fresh-batch result** (`mimic3wdb_batch2`, never used to train or tune, saved models unchanged, ~109 patients downloaded so far: 80 patients after filters, 171 segments, 3,931 monitored hours, 393 events; run with `uv run python -m training.fast_forecast eval --records-dir data/raw/mimic3wdb_batch2`):
 
 | Target | Forecast MAE | No-change MAE | Beyond cautious (nominal 10%) |
 | --- | --- | --- | --- |
@@ -469,7 +469,7 @@ Same 52 held-out patients (3,149 monitored hours), a third look at them. False a
 - **Choice:** minutes 0-20 are replayed at Start so the board has real history, waiting times and baselines. The invented 120-minute pre-roll is not used for the scenario.
 
 ### Live-mode SpO2/temp filler dropped; NEWS2 fixed at 0 in Live
-- **Choice:** Live mode shows heart rate and breathing from the strap, other vitals blank, and NEWS2 as a fixed 0. This is the one place the displayed score is not the engine's, by the user's choice.
+- **Choice:** Live mode shows heart rate and breathing from the strap, other vitals blank, and NEWS2 as a fixed 0. This is the one place the displayed score is not the engine's, a deliberate choice for the demo.
 
 ### Demo timing: John arrives at Start, skips +30 then +15, trend alert hold 3 minutes
 - **Choice:** John Chamberlain arrives as the board opens (others arrive earlier, staggered, so each has history for their whole wait). His vitals drift steadily from baseline; the +30 skip shows the open trend alert with nothing in danger, the +15 skip shows danger and a high NEWS2 8 alert. `alerts.trend_minutes` in `models/config.json` goes from 5 to 3, as `notes/simulation-layer.md` already advises (persistence near 3 minutes or less).
