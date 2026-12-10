@@ -3,6 +3,8 @@ import asyncio
 
 import pytest
 
+pytest.importorskip("uagents", reason="agent dependency group not installed (uv sync --all-groups)")
+
 from agent.rpc import AgentFailed, AgentUnreachable, Caller
 from agent.wire import AgentReply, AgentRequest
 

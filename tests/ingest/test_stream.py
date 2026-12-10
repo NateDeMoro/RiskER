@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import datetime, timedelta
 
 import pytest
@@ -140,8 +141,8 @@ def test_period_with_no_clean_data_still_reports_zero_seconds():
     assert len(periods) == 1 and periods[0].hr is None and periods[0].clean_seconds == 0
 
 
-def test_breathing_rate_is_off_for_strap_and_simulator():
-    st = PatientStream("p1", at(0))
+def test_a_disabled_vital_is_dropped_from_strap_and_simulator():
+    st = PatientStream("p1", at(0), dataclasses.replace(IngestConfig(), disabled_vitals=("resp_rate",)))
     ticks = run_live(st, 6)  # the strap sends rr=15
     assert ticks[-1].live.hr == 70 and ticks[-1].live.resp_rate is None
     st.set_run_state(at(6), "running")
@@ -160,7 +161,7 @@ def test_latest_is_the_newest_second_while_the_window_holds_the_median():
     st.on_reading(at(11), strap(hr=100), "strap")
     t = st.tick(at(11))
     assert t.live.hr == 60 and t.live.latest.hr == 100
-    assert t.live.latest.resp_rate is None
+    assert t.live.latest.resp_rate == 15
 
 
 def test_latest_is_null_when_the_newest_second_is_not_clean():
